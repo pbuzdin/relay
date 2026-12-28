@@ -84,6 +84,12 @@ http {
 		    proxy_pass http://127.0.0.1:{{ config.filtermail_http_port_incoming }};
 		}
 
+		location = /.well-known/velta-relay-health {
+			default_type application/json;
+			add_header Cache-Control "no-store";
+			try_files $uri =404;
+		}
+
 		location / {
 			# First attempt to serve request as file, then
 			# as directory, then fall back to displaying a 404.

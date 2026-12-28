@@ -385,6 +385,8 @@ class ChatmailVenvDeployer(Deployer):
             "chatmail-expire.timer",
             "chatmail-fsreport",
             "chatmail-fsreport.timer",
+            "chatmail-health",
+            "chatmail-health.timer",
         )
 
     def install(self):
