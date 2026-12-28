@@ -22,7 +22,9 @@ DEFAULT_MIN_FREE_DISK_BYTES = 500 * 1024 * 1024
 DEFAULT_MIN_FREE_DISK_PCT = 5.0
 DEFAULT_MIN_FREE_INODES_PCT = 5.0
 
+POSTFIX_UNITS = ("postfix.service",)
 DOVECOT_UNITS = ("dovecot.service",)
+DOVEAUTH_UNITS = ("doveauth.service",)
 FILTERMAIL_UNITS = (
     "filtermail.service",
     "filtermail-incoming.service",
@@ -40,13 +42,17 @@ def check_postfix_queue(
     if now is None:
         now = time.time()
     path = Path(deferred_dir)
-    if not path.exists():
-        return "ok"
+    if not path.is_dir():
+        # A missing/unreadable deferred spool dir is anomalous, not healthy.
+        return "degraded"
+
+    def _raise_walk_error(exc):
+        raise exc
 
     count = 0
     oldest_age = 0.0
     try:
-        for root, _dirs, files in os.walk(path):
+        for root, _dirs, files in os.walk(path, onerror=_raise_walk_error):
             for name in files:
                 file_path = os.path.join(root, name)
                 try:
@@ -92,9 +98,11 @@ def check_disk(
     min_free_bytes=DEFAULT_MIN_FREE_DISK_BYTES,
     min_free_pct=DEFAULT_MIN_FREE_DISK_PCT,
     min_free_inodes_pct=DEFAULT_MIN_FREE_INODES_PCT,
-    statvfs_fn=os.statvfs,
+    statvfs_fn=None,
 ):
     """Return 'degraded' if free disk space or free inodes drop below thresholds."""
+    if statvfs_fn is None:
+        statvfs_fn = os.statvfs
     target = Path(path)
     if not target.exists():
         target = Path("/")
@@ -125,7 +133,7 @@ def build_health_report(
     min_free_disk_pct=DEFAULT_MIN_FREE_DISK_PCT,
     min_free_inodes_pct=DEFAULT_MIN_FREE_INODES_PCT,
     is_active=None,
-    statvfs_fn=os.statvfs,
+    statvfs_fn=None,
 ):
     """Build the aggregate health payload matching the Velta v1 schema."""
     ts = int(time.time() if now is None else now)
@@ -136,7 +144,9 @@ def build_health_report(
             max_count=max_deferred_count,
             max_age_seconds=max_deferred_age_seconds,
         ),
+        "postfix": check_systemd_units(POSTFIX_UNITS, is_active=is_active),
         "dovecot": check_systemd_units(DOVECOT_UNITS, is_active=is_active),
+        "doveauth": check_systemd_units(DOVEAUTH_UNITS, is_active=is_active),
         "filtermail": check_systemd_units(FILTERMAIL_UNITS, is_active=is_active),
         "disk": check_disk(
             path=disk_path,

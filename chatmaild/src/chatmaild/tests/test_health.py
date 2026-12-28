@@ -2,6 +2,7 @@ import json
 import os
 from types import SimpleNamespace
 
+import chatmaild.health as health
 from chatmaild.health import (
     DOVECOT_UNITS,
     FILTERMAIL_UNITS,
@@ -24,8 +25,8 @@ def _statvfs(*, free_bytes, total_bytes, free_inodes=100_000, total_inodes=200_0
     )
 
 
-def test_postfix_queue_ok_when_missing_or_small(tmp_path):
-    assert check_postfix_queue(tmp_path / "nonexistent", now=10_000) == "ok"
+def test_postfix_queue_missing_dir_degraded_and_small_ok(tmp_path):
+    assert check_postfix_queue(tmp_path / "nonexistent", now=10_000) == "degraded"
 
     deferred = tmp_path / "deferred"
     sub = deferred / "A"
@@ -70,6 +71,15 @@ def test_postfix_queue_degraded_on_age(tmp_path):
         )
         == "degraded"
     )
+
+
+def test_postfix_queue_walk_error_is_degraded(tmp_path, monkeypatch):
+    def fake_walk(_path, onerror=None):
+        onerror(OSError("permission denied"))
+        return iter(())
+
+    monkeypatch.setattr(health.os, "walk", fake_walk)
+    assert check_postfix_queue(tmp_path, now=10_000) == "degraded"
 
 
 def test_systemd_units():
@@ -125,6 +135,7 @@ def test_disk_thresholds(tmp_path):
 
 def test_build_health_report_schema_and_atomic_write(tmp_path):
     gb = 1024 * 1024 * 1024
+    (tmp_path / "deferred").mkdir()
     report = build_health_report(
         now=1766930400,
         deferred_dir=tmp_path / "deferred",
@@ -138,7 +149,9 @@ def test_build_health_report_schema_and_atomic_write(tmp_path):
         "updated_at": 1766930400,
         "checks": {
             "postfix_queue": "ok",
+            "postfix": "ok",
             "dovecot": "ok",
+            "doveauth": "ok",
             "filtermail": "ok",
             "disk": "ok",
         },
@@ -153,6 +166,28 @@ def test_build_health_report_schema_and_atomic_write(tmp_path):
     )
     assert degraded["status"] == "degraded"
     assert degraded["checks"]["dovecot"] == "degraded"
+
+    # Postfix service down with an empty queue must not report ok.
+    no_postfix = build_health_report(
+        now=1766930400,
+        deferred_dir=tmp_path / "deferred",
+        disk_path=tmp_path,
+        is_active=lambda u: u != "postfix.service",
+        statvfs_fn=lambda _p: _statvfs(free_bytes=20 * gb, total_bytes=100 * gb),
+    )
+    assert no_postfix["status"] == "degraded"
+    assert no_postfix["checks"]["postfix"] == "degraded"
+    assert no_postfix["checks"]["postfix_queue"] == "ok"
+
+    no_auth = build_health_report(
+        now=1766930400,
+        deferred_dir=tmp_path / "deferred",
+        disk_path=tmp_path,
+        is_active=lambda u: u != "doveauth.service",
+        statvfs_fn=lambda _p: _statvfs(free_bytes=20 * gb, total_bytes=100 * gb),
+    )
+    assert no_auth["status"] == "degraded"
+    assert no_auth["checks"]["doveauth"] == "degraded"
 
     out = tmp_path / ".well-known" / "velta-relay-health"
     write_health_atomic(out, report)
