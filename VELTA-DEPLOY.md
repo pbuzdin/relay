@@ -104,6 +104,18 @@ in `privacy_mail`/`mail_server_admin` (both feed public pages and IMAP
 metadata `/shared/admin`); empty values render fine after the template
 tweaks noted in the velta repo's docs.
 
+### 7. Aggregate relay health endpoint
+
+`https://<relay-domain>/.well-known/velta-relay-health` serves a static JSON
+file written atomically every ~60 s by `chatmail-health.timer`
+(`chatmail-health.service`, oneshot via `chatmail-health` in the chatmaild
+venv; nginx `location = /.well-known/velta-relay-health` with
+`Cache-Control: no-store`). Aggregate `"ok"`/`"degraded"` only: `postfix_queue`
+(deferred count/age), `postfix`, `dovecot`, `doveauth`, `filtermail` units,
+`disk` (free bytes/%/inodes on `mailboxes_dir`; missing dir = `degraded`) and
+`updated_at` (server epoch seconds). No per-user or queue-id metadata; a
+missing/unwritten file returns `404`.
+
 ## Hosting prerequisites (order matters)
 
 1. DNS: apex **A record, grey-cloud/direct** (a proxied apex kills
@@ -127,6 +139,9 @@ tweaks noted in the velta repo's docs.
   client connect.
 - Invite E2E: the recipe in the velta repo's invite README.
 - Federation inbound: send from a peer relay, expect `proxy-accept 250`.
+- Health endpoint: `systemctl is-active chatmail-health.timer` and
+  `curl -sS https://<relay-domain>/.well-known/velta-relay-health` → `"v":1`
+  JSON (initial run fires immediately when the timer starts).
 
 ## TODO / backlog
 
