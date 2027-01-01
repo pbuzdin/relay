@@ -104,8 +104,10 @@ def check_disk(
     if statvfs_fn is None:
         statvfs_fn = os.statvfs
     target = Path(path)
-    if not target.exists():
-        target = Path("/")
+    if not target.is_dir():
+        # A missing mailboxes dir (e.g. unmounted/broken volume) is anomalous,
+        # not a reason to check the root filesystem and report "ok".
+        return "degraded"
     try:
         st = statvfs_fn(str(target))
     except OSError:

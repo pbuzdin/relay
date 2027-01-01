@@ -133,6 +133,17 @@ def test_disk_thresholds(tmp_path):
     )
 
 
+def test_disk_missing_mailboxes_dir_is_degraded(tmp_path):
+    missing = tmp_path / "mailboxes-not-mounted"
+    assert (
+        check_disk(
+            missing,
+            statvfs_fn=lambda _p: _statvfs(free_bytes=50 * 1024**3, total_bytes=100 * 1024**3),
+        )
+        == "degraded"
+    )
+
+
 def test_build_health_report_schema_and_atomic_write(tmp_path):
     gb = 1024 * 1024 * 1024
     (tmp_path / "deferred").mkdir()
